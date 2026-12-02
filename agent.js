@@ -156,13 +156,18 @@
       const overlayId = r.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
         ?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchPlaylistEndpoint?.playlistId;
       const browseId = r.navigationEndpoint?.browseEndpoint?.browseId || "";
+      // 재생목록(VL…)은 바로, 앨범(MPRE…)·아티스트(UC…)는 browseId만 두고 재생할 때 재생목록 ID를 찾음
       const id = overlayId || (browseId.startsWith("VL") ? browseId.slice(2) : null);
-      if (!id || seen.has(id)) continue;
+      const bid = !id && /^(MPRE|UC)/.test(browseId) ? browseId : null;
+      const key = id || bid;
+      if (!key || seen.has(key)) continue;
       if (pinnedOnly && !isPinned(r)) continue;
-      seen.add(id);
+      seen.add(key);
       out.push({
         type: "playlist",
+        kind: browseId.startsWith("MPRE") ? "album" : browseId.startsWith("UC") ? "artist" : "playlist",
         playlistId: id,
+        browseId: bid,
         title: txt(r.title),
         sub: txt(r.subtitle),
         thumb: thumbOf(r.thumbnailRenderer),
@@ -237,6 +242,7 @@
       title, artist, thumb: art,
       paused: v ? v.paused : true,
       hasTrack: !!title,
+      liked: bar?.querySelector("ytmusic-like-button-renderer")?.getAttribute("like-status") === "LIKE",
       cur: v ? v.currentTime || 0 : 0,
       dur: v && isFinite(v.duration) ? v.duration : 0,
     };
@@ -244,7 +250,12 @@
 
   function control(cmd) {
     const bar = document.querySelector("ytmusic-player-bar");
-    const sel = { toggle: "#play-pause-button", next: ".next-button", prev: ".previous-button" }[cmd];
+    const sel = {
+      toggle: "#play-pause-button",
+      next: ".next-button",
+      prev: ".previous-button",
+      like: "ytmusic-like-button-renderer #button-shape-like button, ytmusic-like-button-renderer .like",
+    }[cmd];
     const btn = sel && bar?.querySelector(sel);
     if (btn) {
       btn.click();
@@ -265,8 +276,24 @@
     return true;
   }
 
+  // 앨범/아티스트 페이지를 열어 재생 가능한 재생목록 ID(OLAK… 등)를 찾음
+  async function resolvePlaylistId(browseId) {
+    return resolveFrom(await api("browse", { browseId }));
+  }
+
+  async function resolveFrom(json) {
+    const canon = json?.microformat?.microformatDataRenderer?.urlCanonical || "";
+    const m = canon.match(/[?&]list=([\w-]+)/);
+    if (m) return m[1];
+    for (const a of collect(json, "audioPlaylistId")) if (typeof a === "string") return a;
+    for (const w of collect(json, "watchPlaylistEndpoint")) if (w?.playlistId) return w.playlistId;
+    for (const w of collect(json, "watchEndpoint")) if (w?.playlistId) return w.playlistId;
+    throw new Error("재생할 수 있는 목록을 찾지 못했어요");
+  }
+
   // radio=true 이면 해당 곡 기반 추천 라디오(끝없이 이어지는 추천곡)로 재생
-  async function play({ videoId, playlistId, radio }) {
+  async function play({ videoId, playlistId, browseId, radio }) {
+    if (!videoId && !playlistId && browseId) playlistId = await resolvePlaylistId(browseId);
     if (videoId && radio) playlistId = "RDAMVM" + videoId;
     const endpoint = videoId
       ? { watchEndpoint: playlistId ? { videoId, playlistId } : { videoId } }
@@ -303,6 +330,29 @@
           return { ok: true, data: nowPlaying() };
         case "control":
           return { ok: control(arg) };
+        case "tracks": {
+          const { playlistId, browseId } = arg || {};
+          const first = await api("browse", { browseId: browseId || "VL" + playlistId });
+          let listId = playlistId;
+          if (!listId) {
+            try { listId = await resolveFrom(first); } catch {}
+          }
+          // 추천 섹션이 섞이지 않게 첫 번째 곡 목록(셸프)만 사용
+          const shelf =
+            collect(first, "musicPlaylistShelfRenderer")[0] || collect(first, "musicShelfRenderer")[0] || first;
+          const pages = [shelf];
+          let tok = contTokenOf(shelf);
+          for (let i = 0; tok && i < 10; i++) {
+            try {
+              const next = await api("browse", { continuation: tok });
+              pages.push(next);
+              tok = contTokenOf(next);
+            } catch {
+              break;
+            }
+          }
+          return { ok: true, data: { playlistId: listId, tracks: songsFrom(pages, 1500) } };
+        }
         case "seek":
           return { ok: seek(arg) };
         case "home":

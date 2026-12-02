@@ -5,11 +5,25 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
+  <div id="ambient"><img id="ambientImg" alt="" /></div>
   <header class="top">
     <h1 id="greet">안녕하세요</h1>
+    <div class="top-actions">
+    <button id="sleepBtn" class="ghost pillish" title="수면 타이머">
+      <svg viewBox="0 0 24 24"><path d="M12.3 2a8 8 0 1 0 9.7 9.7A7 7 0 0 1 12.3 2z"/></svg><span id="sleepLeft"></span>
+    </button>
     <button id="openTab" class="ghost" title="유튜브뮤직 탭으로 이동">
       <svg viewBox="0 0 24 24"><path d="M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14V3zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
     </button>
+    </div>
+    <div id="sleepMenu" class="menu" hidden>
+      <div class="menu-title">수면 타이머</div>
+      <div class="menu-row">
+        <button data-min="15">15분</button><button data-min="30">30분</button>
+        <button data-min="60">1시간</button><button data-min="90">1시간 30분</button>
+      </div>
+      <button data-min="0" class="menu-off">끄기</button>
+    </div>
   </header>
 
   <form id="searchForm" class="search">
@@ -38,6 +52,7 @@
         <div id="nowTitle" class="t">재생 중인 곡 없음</div>
         <div id="nowArtist" class="s"></div>
       </div>
+      <button data-cmd="like" id="likeBtn" class="ghost like" title="좋아요"></button>
       <div class="ctrl">
         <button data-cmd="prev" class="ghost" title="이전"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
         <button data-cmd="toggle" id="toggleBtn" class="round" title="재생/일시정지"></button>

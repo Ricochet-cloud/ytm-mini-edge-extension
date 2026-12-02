@@ -4,6 +4,9 @@ const $ = (s) => document.querySelector(s);
 const ICON = {
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 5.3 3 1.7-1.9 3.2-3 5.3-3 3.7 0 5.8 3.8 4.3 7.2C19.5 16.4 12 21 12 21z"/></svg>',
+  heartO: '<svg viewBox="0 0 24 24"><path d="M16.7 4.5c-2.1 0-3.6 1.1-4.7 2.5-1.1-1.4-2.6-2.5-4.7-2.5C3 4.5.9 8.3 2.4 11.7 4.5 16.4 12 21 12 21s7.5-4.6 9.6-9.3c1.5-3.4-.6-7.2-4.9-7.2zm3.1 6.4C18.3 14.2 13.6 17.6 12 18.6c-1.6-1-6.3-4.4-7.8-7.7-1-2.2.3-4.4 2.5-4.4 1.6 0 2.7 1 3.9 2.6L12 10.9l1.4-1.8c1.2-1.6 2.3-2.6 3.9-2.6 2.2 0 3.5 2.2 2.5 4.4z"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M16 3v2h-1v5l3 3v2h-5v6l-1 1-1-1v-6H6v-2l3-3V5H8V3z"/></svg>',
 };
 
@@ -13,6 +16,7 @@ let searchResults = [];
 let cache = { home: { quick: [], speed: [] }, recent: [], playlists: [], ytmPins: [] };
 let localPins = [];
 let loading = new Set();
+let detail = null; // { item, tracks, playlistId, loading, error }
 
 // ---------- 유틸 ----------
 function el(tag, cls, html) {
@@ -47,6 +51,21 @@ function greeting() {
   return "좋은 저녁이에요";
 }
 const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+
+// 지금 듣는 곡 커버를 흐리게 번진 배경으로 (없으면 첫 고정 항목 커버)
+function setAmbient(src) {
+  src = src || pinnedList()[0]?.thumb || cache.home.quick[0]?.thumb || "";
+  const a = $("#ambientImg");
+  if (!src || a.dataset.src === src) return;
+  a.dataset.src = src;
+  a.classList.remove("on");
+  const pre = new Image();
+  pre.onload = () => {
+    a.src = src;
+    a.classList.add("on");
+  };
+  pre.src = src;
+}
 
 // ---------- 탭 / 에이전트 ----------
 async function findTab() {
@@ -87,16 +106,20 @@ function waitTabComplete(id) {
 function pinnedList() {
   const seen = new Set();
   return [...cache.home.speed, ...cache.ytmPins, ...localPins].filter(
-    (p) => p.playlistId && !seen.has(p.playlistId) && seen.add(p.playlistId)
+    (p) => {
+      const k = p.playlistId || p.browseId;
+      return k && !seen.has(k) && seen.add(k);
+    }
   );
 }
-const isLocalPinned = (id) => localPins.some((p) => p.playlistId === id);
+const keyOf = (p) => p.playlistId || p.browseId;
+const isLocalPinned = (k) => localPins.some((p) => keyOf(p) === k);
 function toggleLocalPin(it) {
-  if (isLocalPinned(it.playlistId)) {
-    localPins = localPins.filter((p) => p.playlistId !== it.playlistId);
+  if (isLocalPinned(keyOf(it))) {
+    localPins = localPins.filter((p) => keyOf(p) !== keyOf(it));
     toast("고정 해제했어요");
   } else {
-    localPins = [{ type: "playlist", playlistId: it.playlistId, title: it.title, sub: it.sub, thumb: it.thumb }, ...localPins];
+    localPins = [{ type: "playlist", kind: it.kind, playlistId: it.playlistId, browseId: it.browseId, title: it.title, sub: it.sub, thumb: it.thumb }, ...localPins];
     toast("홈에 고정했어요");
   }
   chrome.storage.local.set({ localPins });
@@ -104,7 +127,7 @@ function toggleLocalPin(it) {
 }
 
 // ---------- 렌더 ----------
-function rowEl(it, { pinBtn = false } = {}) {
+function rowEl(it, { pinBtn = false, onClick = null } = {}) {
   const r = el("div", "row");
   r.role = "button";
   r.tabIndex = 0;
@@ -114,10 +137,21 @@ function rowEl(it, { pinBtn = false } = {}) {
   meta.append(textEl("t", it.title || "(제목 없음)"), textEl("s", it.sub));
   r.append(cover, meta);
   r.title = it.title || "";
-  r.addEventListener("click", () => playItem(it));
+  if (onClick) {
+    r.addEventListener("click", onClick);
+  } else if (it.type === "playlist") {
+    r.addEventListener("click", () => openDetail(it));
+    cover.addEventListener("click", (e) => {
+      e.stopPropagation();
+      playItem(it);
+    });
+    cover.title = "바로 재생";
+  } else {
+    r.addEventListener("click", () => playItem(it));
+  }
   if (pinBtn) {
-    const p = el("button", "pin" + (isLocalPinned(it.playlistId) || it.pinned ? " on" : ""), ICON.pin);
-    p.title = isLocalPinned(it.playlistId) ? "고정 해제" : "홈에 고정";
+    const p = el("button", "pin" + (isLocalPinned(keyOf(it)) || it.pinned ? " on" : ""), ICON.pin);
+    p.title = isLocalPinned(keyOf(it)) ? "고정 해제" : "홈에 고정";
     p.addEventListener("click", (e) => {
       e.stopPropagation();
       toggleLocalPin(it);
@@ -131,9 +165,14 @@ function tileEl(it) {
   const b = el("button", "tile");
   b.append(img(it.thumb), textEl("t", it.title));
   const fab = el("span", "fab", ICON.play);
+  fab.title = "바로 재생";
+  fab.addEventListener("click", (e) => {
+    e.stopPropagation();
+    playItem(it);
+  });
   b.append(fab);
   b.title = it.title || "";
-  b.addEventListener("click", () => playItem(it));
+  b.addEventListener("click", () => openDetail(it));
   return b;
 }
 
@@ -160,6 +199,8 @@ function render() {
   const st = v.scrollTop;
   v.replaceChildren();
 
+  if (detail) return renderDetail(v);
+
   if (currentTab === "home") {
     const pins = pinnedList();
     const quick = cache.home.quick;
@@ -180,7 +221,10 @@ function render() {
     else v.append(emptyEl(loading.has("recent") ? "불러오는 중…" : "최근 들은 곡이 없어요"));
   } else if (currentTab === "playlists") {
     const seen = new Set();
-    const all = [...cache.ytmPins, ...cache.playlists].filter((p) => !seen.has(p.playlistId) && seen.add(p.playlistId));
+    const all = [...cache.ytmPins, ...cache.playlists].filter((p) => {
+      const k = p.playlistId || p.browseId;
+      return !seen.has(k) && seen.add(k);
+    });
     if (all.length) all.forEach((p) => v.append(rowEl(p, { pinBtn: true })));
     else v.append(emptyEl(loading.has("playlists") ? "불러오는 중…" : "재생목록이 없어요"));
   } else if (currentTab === "search") {
@@ -191,7 +235,61 @@ function render() {
   v.scrollTop = st;
 }
 
+function renderDetail(v) {
+  const it = detail.item;
+  const back = el("button", "back", ICON.back);
+  back.title = "뒤로";
+  back.addEventListener("click", closeDetail);
+
+  const head = el("div", "dhead");
+  const meta = el("div", "dmeta");
+  meta.append(
+    textEl("kind", { album: "앨범", artist: "아티스트" }[it.kind] || "재생목록"),
+    textEl("dtitle", it.title),
+    textEl("s", it.sub)
+  );
+  const playAll = el("button", "btn-green big", ICON.play + "<span>전체 재생</span>");
+  playAll.addEventListener("click", () => playItem({ ...it, playlistId: detail.playlistId || it.playlistId }));
+  meta.append(playAll);
+  head.append(img(it.thumb, "dcover"), meta);
+  v.append(back, head);
+
+  if (detail.loading) return v.append(emptyEl("수록곡 불러오는 중…"));
+  if (!detail.tracks.length) return v.append(emptyEl(detail.error || "수록곡이 없어요"));
+  detail.tracks.forEach((t, i) => {
+    // 곡을 누르면 이 목록 안에서 그 곡부터 이어서 재생
+    const row = rowEl(
+      { ...t, thumb: t.thumb || it.thumb },
+      { onClick: () => playItem({ ...t, type: "song", inList: detail.playlistId || it.playlistId }) }
+    );
+    row.prepend(textEl("num", String(i + 1)));
+    v.append(row);
+  });
+}
+
+async function openDetail(it) {
+  if (!tabId) return playItem(it);
+  detail = { item: it, tracks: [], playlistId: it.playlistId, loading: true };
+  $("#view").scrollTop = 0;
+  render();
+  const res = await run("tracks", { playlistId: it.playlistId, browseId: it.browseId });
+  if (detail?.item !== it) return;
+  detail.loading = false;
+  if (res.ok) {
+    detail.tracks = res.data.tracks;
+    detail.playlistId = res.data.playlistId || it.playlistId;
+  } else detail.error = res.error;
+  render();
+  if (it.thumb) setAmbient(it.thumb);
+}
+
+function closeDetail() {
+  detail = null;
+  render();
+}
+
 function setTab(name) {
+  detail = null;
   if (name !== currentTab) $("#view").scrollTop = 0;
   currentTab = name;
   document.querySelectorAll(".chip").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
@@ -229,23 +327,33 @@ async function updateNow() {
   const th = $("#nowThumb");
   if (n.thumb) th.src = n.thumb;
   else th.removeAttribute("src");
+  setAmbient(n.thumb);
   $("#toggleBtn").innerHTML = n.paused ? ICON.play : ICON.pause;
+  const lk = $("#likeBtn");
+  lk.innerHTML = n.liked ? ICON.heart : ICON.heartO;
+  lk.classList.toggle("on", !!n.liked);
+  lk.hidden = !n.hasTrack;
   $("#progressFill").style.width = n.dur ? `${(n.cur / n.dur) * 100}%` : "0";
 }
 
 async function playItem(it, label) {
   let path;
   if (it.type === "song") {
-    path = `watch?v=${encodeURIComponent(it.videoId)}` + (it.radio ? `&list=RDAMVM${encodeURIComponent(it.videoId)}` : "");
-  } else {
+    const list = it.radio ? "RDAMVM" + it.videoId : it.inList;
+    path = `watch?v=${encodeURIComponent(it.videoId)}` + (list ? `&list=${encodeURIComponent(list)}` : "");
+  } else if (it.playlistId) {
     path = `watch?list=${encodeURIComponent(it.playlistId)}`;
+  } else {
+    path = `browse/${encodeURIComponent(it.browseId)}`;
   }
   if (!tabId) {
     await chrome.tabs.create({ url: YTM + path, pinned: true, active: true });
     return;
   }
   toast(label || `▶ ${it.title}`);
-  const arg = it.type === "song" ? { videoId: it.videoId, radio: !!it.radio } : { playlistId: it.playlistId };
+  const arg = it.type === "song"
+    ? { videoId: it.videoId, radio: !!it.radio, playlistId: it.inList || undefined }
+    : { playlistId: it.playlistId, browseId: it.browseId };
   const res = await run("play", arg);
   if (!res.ok && !/removed|closed|navigat/i.test(res.error || "")) toast("재생 실패: " + res.error);
   setTimeout(updateNow, 1500);
@@ -302,6 +410,7 @@ async function init() {
   tabId = tab?.id ?? null;
   setOnline(!!tabId);
   setTab(currentTab);
+  setAmbient();
   if (!tabId) return;
 
   updateNow();
@@ -338,6 +447,64 @@ $("#openTab").addEventListener("click", async () => {
     chrome.windows.update(t.windowId, { focused: true });
   } else {
     chrome.tabs.create({ url: YTM, pinned: true });
+  }
+});
+
+// ---------- 수면 타이머 ----------
+let sleepAt = 0;
+function updateSleep() {
+  const left = sleepAt ? Math.max(0, Math.ceil((sleepAt - Date.now()) / 60000)) : 0;
+  $("#sleepLeft").textContent = left ? `${left}분` : "";
+  $("#sleepBtn").classList.toggle("on", !!left);
+}
+async function setSleep(min) {
+  await chrome.alarms.clear("sleep");
+  if (min > 0) {
+    sleepAt = Date.now() + min * 60000;
+    chrome.alarms.create("sleep", { when: sleepAt });
+    chrome.storage.local.set({ sleepAt });
+    toast(`🌙 ${min}분 뒤에 재생을 멈출게요`);
+  } else {
+    sleepAt = 0;
+    chrome.storage.local.remove("sleepAt");
+    toast("수면 타이머를 껐어요");
+  }
+  $("#sleepMenu").hidden = true;
+  updateSleep();
+}
+$("#sleepBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  $("#sleepMenu").hidden = !$("#sleepMenu").hidden;
+});
+document.querySelectorAll("#sleepMenu [data-min]").forEach((b) =>
+  b.addEventListener("click", () => setSleep(Number(b.dataset.min)))
+);
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#sleepMenu")) $("#sleepMenu").hidden = true;
+});
+chrome.storage.local.get("sleepAt").then((r) => {
+  sleepAt = r.sleepAt && r.sleepAt > Date.now() ? r.sleepAt : 0;
+  updateSleep();
+  setInterval(updateSleep, 15000);
+});
+
+// ---------- 키보드 단축키 (팝업 안) ----------
+document.addEventListener("keydown", async (e) => {
+  const typing = e.target.matches("input, textarea");
+  if (e.key === "/" && !typing) {
+    e.preventDefault();
+    return $("#q").focus();
+  }
+  if (e.key === "Escape") {
+    if (detail) return closeDetail();
+    if (typing) return e.target.blur();
+  }
+  if (typing) return;
+  const cmd = { " ": "toggle", ArrowLeft: "prev", ArrowRight: "next", l: "like", L: "like" }[e.key];
+  if (cmd) {
+    e.preventDefault();
+    await run("control", cmd);
+    setTimeout(updateNow, 300);
   }
 });
 
