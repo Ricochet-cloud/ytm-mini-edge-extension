@@ -346,17 +346,14 @@ async function playItem(it, label) {
   } else {
     path = `browse/${encodeURIComponent(it.browseId)}`;
   }
-  if (!tabId) {
-    await chrome.tabs.create({ url: YTM + path, pinned: true, active: true });
-    return;
-  }
   toast(label || `▶ ${it.title}`);
   const arg = it.type === "song"
     ? { videoId: it.videoId, radio: !!it.radio, playlistId: it.inList || undefined }
     : { playlistId: it.playlistId, browseId: it.browseId };
-  const res = await run("play", arg);
-  if (!res.ok && !/removed|closed|navigat/i.test(res.error || "")) toast("재생 실패: " + res.error);
-  setTimeout(updateNow, 1500);
+  // 재생 확인·탭 깨우기는 백그라운드에서 (탭을 잠깐 띄우면 팝업이 닫혀도 계속 진행됨)
+  const res = await chrome.runtime.sendMessage({ type: "play", tabId, arg, path });
+  if (res && !res.ok) toast("재생 실패: " + res.error);
+  setTimeout(updateNow, 300);
 }
 
 async function doSearch(q) {
@@ -382,15 +379,23 @@ function setOnline(on) {
 }
 
 async function openBackgroundTab() {
-  const t = await chrome.tabs.create({ url: YTM, pinned: true, active: false });
-  tabId = t.id;
+  toast("유튜브뮤직을 여는 중…");
   setOnline(true);
   ["home", "pinned", "recent", "playlists"].forEach((k) => loading.add(k));
   render();
-  await waitTabComplete(t.id);
+  const res = await chrome.runtime.sendMessage({ type: "open" });
+  if (!res?.ok) return toast("열기 실패");
+  tabId = res.tabId;
   refreshAll();
   updateNow();
   setInterval(updateNow, 1000);
+}
+
+// 재생/일시정지: 다시 재생할 때 소리가 안 나면 백그라운드가 탭을 깨움
+async function control(cmd) {
+  if (cmd === "toggle") await chrome.runtime.sendMessage({ type: "toggle", tabId });
+  else await run("control", cmd);
+  setTimeout(updateNow, 300);
 }
 
 // ---------- 초기화 ----------
@@ -425,10 +430,7 @@ document.querySelectorAll(".chip").forEach((b) =>
   })
 );
 document.querySelectorAll("[data-cmd]").forEach((b) =>
-  b.addEventListener("click", async () => {
-    await run("control", b.dataset.cmd);
-    setTimeout(updateNow, 300);
-  })
+  b.addEventListener("click", () => control(b.dataset.cmd))
 );
 $("#progress").addEventListener("click", async (e) => {
   const r = e.currentTarget.getBoundingClientRect();
@@ -503,8 +505,7 @@ document.addEventListener("keydown", async (e) => {
   const cmd = { " ": "toggle", ArrowLeft: "prev", ArrowRight: "next", l: "like", L: "like" }[e.key];
   if (cmd) {
     e.preventDefault();
-    await run("control", cmd);
-    setTimeout(updateNow, 300);
+    control(cmd);
   }
 });
 

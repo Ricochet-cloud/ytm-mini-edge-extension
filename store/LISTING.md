@@ -3,7 +3,7 @@
 Partner Center → Microsoft Edge → 새 확장 만들기 순서대로 채우면 돼요.
 
 ## 1. 패키지
-- `dist/ytm-mini-1.4.0.zip` 업로드 (manifest.json이 zip 최상위에 있음)
+- `dist/ytm-mini-1.4.1.zip` 업로드 (manifest.json이 zip 최상위에 있음)
 
 ## 2. 가용성
 - 표시 여부: 공개(Public)
