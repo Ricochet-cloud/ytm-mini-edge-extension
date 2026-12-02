@@ -2,7 +2,7 @@
 // 팝업이 chrome.scripting으로 주입하고 window.__ytmMini.run(action, arg)를 호출한다.
 (() => {
   // 확장을 업데이트하면 페이지에 남아 있는 옛 버전을 새 버전으로 교체 (같은 버전이면 그대로 사용)
-  const VER = "1.7.0"; // common.js 의 AGENT_VER 와 같아야 함
+  const VER = "1.7.4"; // common.js 의 AGENT_VER 와 같아야 함
   if (window.__ytmMini?.ver === VER) return;
 
   const ORIGIN = location.origin;
@@ -420,24 +420,79 @@
     const url = videoId
       ? `/watch?v=${encodeURIComponent(videoId)}${playlistId ? `&list=${encodeURIComponent(playlistId)}` : ""}`
       : `/watch?list=${encodeURIComponent(playlistId)}`;
+    // 유튜브뮤직 내부 이동은 endpoint 에 이동할 주소(commandMetadata)가 있어야 처리됨
+    endpoint.commandMetadata = {
+      webCommandMetadata: { url, webPageType: "WEB_PAGE_TYPE_WATCH", rootVe: 3832 },
+    };
+    const beforeVid = currentVideoId();
     const matched = () => {
       const q = new URLSearchParams(location.search);
-      return videoId ? q.get("v") === videoId : q.get("list") === playlistId;
+      if (videoId) return q.get("v") === videoId || currentVideoId() === videoId;
+      return q.get("list") === playlistId || (currentVideoId() && currentVideoId() !== beforeVid);
     };
-
-    // 1) 페이지 새로고침 없이 SPA 내비게이션 시도
+    const waitMatch = async (ms) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (matched()) return true;
+        await sleep(120);
+      }
+      return matched();
+    };
+    // 유튜브뮤직 내부 이동 후보들 — 하나씩 시험하고, 성공한 방법은 기억해서 다음부터 바로 씀
+    const app = document.querySelector("ytmusic-app");
+    const bar = document.querySelector("ytmusic-player-bar");
+    const ev = (target, name, detail) =>
+      target?.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }));
+    const methods = {
+      navEvent: () => ev(app, "yt-navigate", { endpoint }),
+      appHandleNav: () => app.handleNavigationEndpoint(endpoint),
+      appNavigate_: () => app.navigate_(endpoint),
+      appNavigate: () => app.navigate(endpoint),
+      appResolve: () => app.resolveCommand(endpoint),
+      barResolve: () => bar.resolveCommand(endpoint),
+      ctrlResolve: () => app.polymerController.resolveCommand(endpoint),
+      actionEvent: () => ev(app, "yt-action", { actionName: "yt-navigate", args: [{ endpoint }], returnValue: [] }),
+      barNavEvent: () => ev(bar, "yt-navigate", { endpoint }),
+    };
+    const usable = (name) => {
+      if (name === "appHandleNav") return typeof app?.handleNavigationEndpoint === "function";
+      if (name === "appNavigate_") return typeof app?.navigate_ === "function";
+      if (name === "appNavigate") return typeof app?.navigate === "function";
+      if (name === "appResolve") return typeof app?.resolveCommand === "function";
+      if (name === "barResolve") return typeof bar?.resolveCommand === "function";
+      if (name === "ctrlResolve") return typeof app?.polymerController?.resolveCommand === "function";
+      return !!app;
+    };
+    let order = Object.keys(methods);
+    let known = null;
     try {
-      const app = document.querySelector("ytmusic-app");
-      app?.dispatchEvent(
-        new CustomEvent("yt-navigate", { bubbles: true, composed: true, detail: { endpoint } })
-      );
+      known = sessionStorage.getItem("ytmMiniNav:" + VER);
     } catch {}
-    for (let i = 0; i < 10; i++) {
-      await sleep(150);
-      if (matched()) return "spa";
+    if (known && methods[known]) order = [known, ...order.filter((m) => m !== known)];
+
+    // 1) 페이지 새로고침 없이 이동 (이전에 전부 실패했으면 시험을 건너뛰고 바로 새로고침)
+    if (known === "none") order = [];
+    for (const name of order) {
+      if (!usable(name)) continue;
+      try {
+        methods[name]();
+      } catch {
+        continue;
+      }
+      if (await waitMatch(name === known ? 2500 : 1200)) {
+        try {
+          sessionStorage.setItem("ytmMiniNav:" + VER, name);
+        } catch {}
+        return (window.__ytmMiniLastPlay = "spa:" + name);
+      }
     }
-    // 2) 안 되면 주소 이동(새로고침)
-    setTimeout(() => (location.href = url), 0);
+
+    try {
+      if (!known) sessionStorage.setItem("ytmMiniNav:" + VER, "none");
+    } catch {}
+    // 2) 그래도 안 되면 주소 이동(새로고침). 이때 콘솔에 beforeunload 경고가 뜰 수 있지만 무해함
+    window.__ytmMiniLastPlay = "reload";
+    setTimeout(() => location.assign(url), 0);
     return "reload";
   }
 
@@ -469,6 +524,22 @@
     const out = {
       ver: VER,
       loggedIn: cfg("LOGGED_IN"),
+      lastPlay: window.__ytmMiniLastPlay || null,
+      navKnown: (() => {
+        try {
+          return sessionStorage.getItem("ytmMiniNav:" + VER);
+        } catch {
+          return null;
+        }
+      })(),
+      appMethods: (() => {
+        const names = new Set();
+        let o = document.querySelector("ytmusic-app");
+        for (let i = 0; o && i < 6 && o !== HTMLElement.prototype; i++, o = Object.getPrototypeOf(o)) {
+          for (const n of Object.getOwnPropertyNames(o)) if (/navigat|command|endpoint/i.test(n)) names.add(n);
+        }
+        return [...names].slice(0, 60);
+      })(),
       client: cfg("INNERTUBE_CLIENT_VERSION"),
       bar: {
         attrs: bar ? [...bar.attributes].map((a) => `${a.name}=${String(a.value).slice(0, 40)}`) : null,

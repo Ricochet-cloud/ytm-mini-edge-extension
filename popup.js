@@ -358,7 +358,6 @@ async function updateNow() {
   if (Date.now() < holdUntil) {
     n.paused = $("#toggleBtn").dataset.paused === "1";
     n.liked = $("#likeBtn").classList.contains("on");
-    n.shuffle = $("#shuffleBtn").classList.contains("on");
     n.repeat = $("#repeatBtn").dataset.mode || n.repeat;
   }
   $("#nowTitle").textContent = n.hasTrack ? n.title : "재생 중인 곡 없음";
@@ -376,7 +375,6 @@ async function updateNow() {
   $("#tCur").textContent = fmtTime(n.cur);
   $("#tDur").textContent = fmtTime(n.dur);
   $("#progress").title = `${fmtTime(n.cur)} / ${fmtTime(n.dur)}`;
-  $("#shuffleBtn").classList.toggle("on", !!n.shuffle);
   const rp = $("#repeatBtn");
   rp.classList.toggle("on", n.repeat && n.repeat !== "NONE");
   rp.classList.toggle("one", n.repeat === "ONE");
@@ -459,7 +457,14 @@ function optimistic(cmd) {
     lk.classList.toggle("on", on);
     lk.innerHTML = on ? ICON.heart : ICON.heartO;
   }
-  if (cmd === "shuffle") $("#shuffleBtn").classList.toggle("on");
+  // 유튜브뮤직 셔플은 켜기/끄기가 아니라 '지금 대기열을 한 번 섞기' 버튼
+  if (cmd === "shuffle") {
+    const b = $("#shuffleBtn");
+    b.classList.remove("spin");
+    void b.offsetWidth;
+    b.classList.add("spin");
+    toast("🔀 대기열을 섞었어요");
+  }
   if (cmd === "repeat") {
     const rp = $("#repeatBtn");
     const next = { NONE: "ALL", ALL: "ONE", ONE: "NONE" }[rp.dataset.mode || "NONE"];
