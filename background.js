@@ -54,6 +54,7 @@ async function waitUntilPlaying(tabId, timeoutMs = 6000) {
 
 // 탭을 잠깐 화면에 띄운 상태에서 action을 실행하고, 재생이 시작되면 원래 탭으로 돌아감
 async function withVisible(tabId, action) {
+  if (!(await getSettings()).wake) return action(); // 설정에서 '탭 깨우기'를 끄면 화면 전환 없이 실행만
   const ytmTab = await chrome.tabs.get(tabId);
   const [prev] = await chrome.tabs.query({ active: true, windowId: ytmTab.windowId });
   const needSwitch = !prev || prev.id !== tabId;
@@ -158,7 +159,8 @@ async function toggleJob({ tabId }) {
 async function setBadge(state, tabId) {
   const t = state?.title ? `${state.title}${state.artist ? " - " + state.artist : ""}` : "";
   await chrome.action.setTitle({ title: t ? `${state.playing ? "▶ " : "❚❚ "}${t}\nYTM 미니` : "YTM 미니" });
-  await chrome.action.setBadgeText({ text: state?.playing ? "♪" : "" });
+  const showBadge = (await getSettings()).badge;
+  await chrome.action.setBadgeText({ text: showBadge && state?.playing ? "♪" : "" });
   if (state?.playing) await chrome.action.setBadgeBackgroundColor({ color: "#1ed760" });
   if (tabId) await chrome.storage.session.set({ badgeTab: tabId }).catch(() => {});
 }
@@ -192,6 +194,12 @@ async function ensureJob({ tabId }) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === "badge-refresh") {
+    getSettings().then((st) => {
+      if (!st.badge) chrome.action.setBadgeText({ text: "" });
+    });
+    return;
+  }
   if (msg?.type === "ensure") {
     ensureJob(msg);
     return;

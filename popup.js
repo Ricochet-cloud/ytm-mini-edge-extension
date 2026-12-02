@@ -11,6 +11,7 @@ const ICON = {
 };
 
 let tabId = null;
+let S = { ...SETTINGS_DEFAULT }; // 설정 (settings.js 에서 화면·저장 담당)
 let currentTab = "home";
 let searchResults = [];
 let cache = { home: { quick: [], speed: [] }, recent: [], playlists: [], ytmPins: [] };
@@ -193,18 +194,23 @@ function render() {
   if (currentTab === "home") {
     const pins = pinnedList();
     const quick = cache.home.quick;
-    v.append(textEl("sec-title", "고정됨"));
-    if (pins.length) {
-      const g = el("div", "grid");
-      pins.slice(0, 8).forEach((p) => g.append(tileEl(p)));
-      v.append(g);
-    } else {
-      v.append(textEl("empty", "재생목록 탭에서 📌을 누르면 여기에 고정돼요"));
+    if (S.showPins) {
+      v.append(textEl("sec-title", "고정됨"));
+      if (pins.length) {
+        const g = el("div", "grid");
+        pins.slice(0, 9).forEach((p) => g.append(tileEl(p)));
+        v.append(g);
+      } else {
+        v.append(textEl("empty", "재생목록 탭에서 📌을 누르면 여기에 고정돼요"));
+      }
     }
-    if (quick.length) v.append(heroEl(quick));
-    v.append(textEl("sec-title", "빠른 선곡"));
-    if (quick.length) quick.forEach((q) => v.append(rowEl(q)));
-    else v.append(emptyEl(loading.has("home") ? "불러오는 중…" : tabId ? "추천곡을 불러오지 못했어요" : "유튜브뮤직을 열면 추천곡이 보여요"));
+    if (S.showHero && quick.length) v.append(heroEl(quick));
+    if (S.showQuick) {
+      v.append(textEl("sec-title", "빠른 선곡"));
+      if (quick.length) quick.forEach((q) => v.append(rowEl(q)));
+      else v.append(emptyEl(loading.has("home") ? "불러오는 중…" : tabId ? "추천곡을 불러오지 못했어요" : "유튜브뮤직을 열면 추천곡이 보여요"));
+    }
+    if (!S.showPins && !S.showHero && !S.showQuick) v.append(emptyEl("설정에서 홈에 보여줄 항목을 켜 주세요"));
   } else if (currentTab === "recent") {
     if (cache.recent.length) cache.recent.forEach((s) => v.append(rowEl(s)));
     else v.append(emptyEl(loading.has("recent") ? "불러오는 중…" : "최근 들은 곡이 없어요"));
@@ -494,7 +500,10 @@ async function init() {
   cache.playlists = st.playlists || [];
   cache.ytmPins = st.ytmPins || [];
   localPins = st.localPins || [];
-  if (["home", "recent", "playlists"].includes(st.lastTab)) currentTab = st.lastTab;
+  S = await getSettings();
+  if (typeof applySettings === "function") applySettings();
+  const start = S.startTab === "last" ? st.lastTab : S.startTab;
+  if (["home", "recent", "playlists"].includes(start)) currentTab = start;
 
   const tab = await findTab();
   tabId = tab?.id ?? null;
@@ -548,6 +557,8 @@ const LY_SPAN = 0.88;
 function openLyrics() {
   if (!lastNow?.hasTrack) return toast("재생 중인 곡이 없어요");
   ly.open = true;
+  ly.follow = S.lyricFollow;
+  $("#lyFollow").classList.toggle("on", ly.follow);
   document.body.classList.add("lyrics-mode");
   $("#lyricsView").hidden = false;
   setLyricsHead(lastNow);
@@ -702,7 +713,7 @@ $("#bar").addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    changeVolume(e.deltaY < 0 ? 5 : -5);
+    changeVolume(e.deltaY < 0 ? S.volStep : -S.volStep);
   },
   { passive: false }
 );
@@ -782,7 +793,7 @@ document.addEventListener("keydown", async (e) => {
   if (typing) return;
   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
     e.preventDefault();
-    return changeVolume(e.key === "ArrowUp" ? 5 : -5);
+    return changeVolume(e.key === "ArrowUp" ? S.volStep : -S.volStep);
   }
   const cmd = {
     " ": "toggle", ArrowLeft: "prev", ArrowRight: "next",

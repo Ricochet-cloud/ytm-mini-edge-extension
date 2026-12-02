@@ -24,3 +24,25 @@ async function callAgent(tabId, action, arg = null) {
     return { ok: false, error: String(e?.message || e) };
   }
 }
+
+// ---------- 설정 ----------
+const SETTINGS_DEFAULT = {
+  accent: "green", // 포인트 색
+  ambient: true, // 커버 번짐 배경
+  ambientLevel: "mid", // low | mid | high
+  spin: true, // 재생 바 커버 LP 회전
+  startTab: "last", // last | home | recent | playlists
+  showPins: true,
+  showHero: true,
+  showQuick: true,
+  volStep: 5, // 볼륨 휠 한 칸
+  wake: true, // 소리가 안 나면 탭을 잠깐 띄워 깨우기
+  lyricSize: "m", // s | m | l
+  lyricFollow: true,
+  badge: true, // 툴바 ♪ 배지
+};
+
+async function getSettings() {
+  const { settings } = await chrome.storage.local.get("settings");
+  return { ...SETTINGS_DEFAULT, ...(settings || {}) };
+}

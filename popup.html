@@ -12,6 +12,9 @@
     <button id="sleepBtn" class="ghost pillish" title="수면 타이머">
       <svg viewBox="0 0 24 24"><path d="M12.3 2a8 8 0 1 0 9.7 9.7A7 7 0 0 1 12.3 2z"/></svg><span id="sleepLeft"></span>
     </button>
+    <button id="settingsBtn" class="ghost" title="설정">
+      <svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
     <button id="openTab" class="ghost" title="유튜브뮤직 탭으로 이동">
       <svg viewBox="0 0 24 24"><path d="M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14V3zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
     </button>
@@ -39,6 +42,14 @@
   </nav>
 
   <main id="view" class="view"></main>
+
+  <section id="settingsView" class="settings" hidden>
+    <div class="st-top">
+      <button id="stBack" class="back" title="뒤로 (Esc)"><svg viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg></button>
+      <h2>설정</h2>
+    </div>
+    <div id="stBody" class="st-body"></div>
+  </section>
 
   <section id="lyricsView" class="lyrics" hidden>
     <div class="ly-top">
@@ -88,5 +99,6 @@
   <div id="toast" class="toast" hidden></div>
   <script src="common.js"></script>
   <script src="popup.js"></script>
+  <script src="settings.js"></script>
 </body>
 </html>

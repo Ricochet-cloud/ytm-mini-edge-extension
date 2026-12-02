@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "미니 플레이어 for YouTube Music",
-  "version": "1.7.4",
+  "version": "1.8.0",
   "description": "툴바 팝업에서 YouTube Music 검색·추천곡·고정 앨범/재생목록·최근 들은 곡을 바로 재생 (비공식)",
   "action": {
     "default_popup": "popup.html",
