@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "미니 플레이어 for YouTube Music",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "툴바 팝업에서 YouTube Music 검색·추천곡·고정 앨범/재생목록·최근 들은 곡을 바로 재생 (비공식)",
   "action": {
     "default_popup": "popup.html",
@@ -32,10 +32,39 @@
         "default": "Alt+M"
       },
       "description": "YTM 미니 열기"
+    },
+    "toggle-play": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "재생 / 일시정지"
+    },
+    "next-track": {
+      "suggested_key": {
+        "default": "Alt+Shift+Right"
+      },
+      "description": "다음 곡"
+    },
+    "prev-track": {
+      "suggested_key": {
+        "default": "Alt+Shift+Left"
+      },
+      "description": "이전 곡"
     }
   },
   "short_name": "YTM 미니",
   "background": {
     "service_worker": "background.js"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "watch.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

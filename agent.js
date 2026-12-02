@@ -242,10 +242,47 @@
       title, artist, thumb: art,
       paused: v ? v.paused : true,
       hasTrack: !!title,
+      ready: v ? v.readyState : 0,
       liked: bar?.querySelector("ytmusic-like-button-renderer")?.getAttribute("like-status") === "LIKE",
       cur: v ? v.currentTime || 0 : 0,
       dur: v && isFinite(v.duration) ? v.duration : 0,
+      volume: getVolume(),
+      repeat: bar?.getAttribute("repeat-mode") || "NONE", // NONE | ALL | ONE
+      shuffle: isShuffleOn(bar),
     };
+  }
+
+  // ---------- 볼륨 / 셔플 / 반복 ----------
+  const player = () => document.getElementById("movie_player");
+
+  function getVolume() {
+    const p = player();
+    if (p?.getVolume) return Math.round(p.getVolume());
+    const v = document.querySelector("video");
+    return v ? Math.round(v.volume * 100) : 0;
+  }
+
+  // 유튜브뮤직 자체 볼륨을 바꿔야 슬라이더·다음 곡에도 유지됨
+  function setVolume(delta) {
+    const next = Math.max(0, Math.min(100, getVolume() + delta));
+    const p = player();
+    if (p?.setVolume) {
+      p.setVolume(next);
+      if (next > 0 && p.isMuted?.()) p.unMute?.();
+    } else {
+      const v = document.querySelector("video");
+      if (v) v.volume = next / 100;
+    }
+    const slider = document.querySelector("ytmusic-player-bar #volume-slider");
+    if (slider) slider.value = next;
+    return next;
+  }
+
+  function isShuffleOn(bar) {
+    if (!bar) return false;
+    if (bar.hasAttribute("shuffle-on")) return true;
+    const btn = bar.querySelector(".shuffle");
+    return btn?.getAttribute("aria-pressed") === "true" || btn?.classList.contains("active") || false;
   }
 
   function control(cmd) {
@@ -255,6 +292,8 @@
       next: ".next-button",
       prev: ".previous-button",
       like: "ytmusic-like-button-renderer #button-shape-like button, ytmusic-like-button-renderer .like",
+      shuffle: ".shuffle",
+      repeat: ".repeat",
     }[cmd];
     const btn = sel && bar?.querySelector(sel);
     if (btn) {
@@ -328,6 +367,8 @@
       switch (action) {
         case "now":
           return { ok: true, data: nowPlaying() };
+        case "volume":
+          return { ok: true, data: setVolume(Number(arg) || 0) };
         case "control":
           return { ok: control(arg) };
         case "tracks": {

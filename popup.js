@@ -334,6 +334,15 @@ async function updateNow() {
   lk.classList.toggle("on", !!n.liked);
   lk.hidden = !n.hasTrack;
   $("#progressFill").style.width = n.dur ? `${(n.cur / n.dur) * 100}%` : "0";
+  $("#tCur").textContent = fmtTime(n.cur);
+  $("#tDur").textContent = fmtTime(n.dur);
+  $("#progress").title = `${fmtTime(n.cur)} / ${fmtTime(n.dur)}`;
+  $("#shuffleBtn").classList.toggle("on", !!n.shuffle);
+  const rp = $("#repeatBtn");
+  rp.classList.toggle("on", n.repeat && n.repeat !== "NONE");
+  rp.classList.toggle("one", n.repeat === "ONE");
+  rp.title = { NONE: "반복 꺼짐 (R)", ALL: "전체 반복 (R)", ONE: "한 곡 반복 (R)" }[n.repeat] || "반복 (R)";
+  if (typeof n.volume === "number" && !volBusy) lastVol = n.volume;
 }
 
 async function playItem(it, label) {
@@ -452,6 +461,52 @@ $("#openTab").addEventListener("click", async () => {
   }
 });
 
+// ---------- 시간 / 볼륨 ----------
+function fmtTime(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const ss = String(sec % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+let lastVol = 50;
+let volBusy = false;
+let volTimer;
+let volQueue = 0;
+function showVol(v) {
+  $("#volPop").hidden = false;
+  $("#volFill").style.width = v + "%";
+  $("#volNum").textContent = v;
+  $("#volIcon").textContent = v === 0 ? "🔇" : v < 40 ? "🔈" : v < 75 ? "🔉" : "🔊";
+  clearTimeout(volTimer);
+  volTimer = setTimeout(() => ($("#volPop").hidden = true), 1200);
+}
+// 휠을 빠르게 굴려도 요청이 밀리지 않게 모아서 보냄
+async function changeVolume(delta) {
+  if (!tabId) return;
+  volQueue += delta;
+  showVol(Math.max(0, Math.min(100, lastVol + volQueue)));
+  if (volBusy) return;
+  volBusy = true;
+  while (volQueue) {
+    const d = volQueue;
+    volQueue = 0;
+    const res = await run("volume", d);
+    if (res.ok) lastVol = res.data;
+  }
+  volBusy = false;
+  showVol(lastVol);
+}
+$("#bar").addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    changeVolume(e.deltaY < 0 ? 5 : -5);
+  },
+  { passive: false }
+);
+
 // ---------- 수면 타이머 ----------
 let sleepAt = 0;
 function updateSleep() {
@@ -502,7 +557,14 @@ document.addEventListener("keydown", async (e) => {
     if (typing) return e.target.blur();
   }
   if (typing) return;
-  const cmd = { " ": "toggle", ArrowLeft: "prev", ArrowRight: "next", l: "like", L: "like" }[e.key];
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    e.preventDefault();
+    return changeVolume(e.key === "ArrowUp" ? 5 : -5);
+  }
+  const cmd = {
+    " ": "toggle", ArrowLeft: "prev", ArrowRight: "next",
+    l: "like", L: "like", s: "shuffle", S: "shuffle", r: "repeat", R: "repeat",
+  }[e.key];
   if (cmd) {
     e.preventDefault();
     control(cmd);

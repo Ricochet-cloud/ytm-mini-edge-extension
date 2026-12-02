@@ -3,7 +3,7 @@
 Partner Center → Microsoft Edge → 새 확장 만들기 순서대로 채우면 돼요.
 
 ## 1. 패키지
-- `dist/ytm-mini-1.4.1.zip` 업로드 (manifest.json이 zip 최상위에 있음)
+- `dist/ytm-mini-1.5.0.zip` 업로드 (manifest.json이 zip 최상위에 있음)
 
 ## 2. 가용성
 - 표시 여부: 공개(Public)
@@ -34,12 +34,16 @@ YouTube Music 탭을 찾아 들어가지 않아도, 툴바 팝업에서 바로 �
 • 고정됨 — YouTube Music에서 고정한 앨범·재생목록을 큰 커버 카드로 한눈에 (확장 안에서 직접 고정도 가능)
 • 수록곡 보기 — 앨범·재생목록을 누르면 전체 수록곡, 곡을 누르면 그 자리부터 이어서 재생
 • 최근 들은 곡 · 내 재생목록
-• 재생 바 — 이전/재생/다음, 좋아요, 진행 막대 클릭으로 원하는 위치로 이동
+• 재생 바 — 셔플/이전/재생/다음/반복, 좋아요, 재생 시간 표시, 진행 막대 클릭으로 이동
+• 볼륨 휠 — 재생 바 위에서 마우스 휠로 볼륨 조절
+• 툴바 아이콘에 지금 곡 제목과 재생 중 표시
+• 전역 단축키 — 팝업을 열지 않고 재생/일시정지·이전·다음
 • 수면 타이머 — 15분~1시간 30분 뒤 자동 정지
 • 지금 듣는 곡 커버가 팝업 배경으로 은은하게 번지는 디자인
 
 ■ 단축키
-Alt+M 팝업 열기 · Space 재생/일시정지 · ←/→ 이전/다음 곡 · L 좋아요 · / 검색
+Alt+M 팝업 열기 · Alt+Shift+P 재생/일시정지 · Alt+Shift+←/→ 이전/다음 곡
+팝업 안: Space 재생/일시정지 · ←/→ 이전/다음 · ↑/↓ 볼륨 · S 셔플 · R 반복 · L 좋아요 · / 검색
 
 ■ 사용 방법
 YouTube Music(music.youtube.com)에 로그인한 탭을 하나 열어 두고 툴바 아이콘을 누르면 돼요. 탭이 없으면 팝업에서 바로 열 수 있어요.
@@ -69,6 +73,7 @@ Permissions:
 - host permission music.youtube.com + scripting: runs a script inside the user's own YouTube Music tab to read lists and control playback (play/pause/next/like). Requests are only sent to music.youtube.com from that tab.
 - storage: caches lists and saves pinned items/settings locally.
 - alarms: sleep timer that pauses playback at the chosen time.
+- content script (watch.js) on music.youtube.com: only reads the current song title and play state to update the toolbar icon tooltip/badge. Nothing is sent outside the browser.
 No data is sent to any other server. No remote code is loaded.
 ```
 
