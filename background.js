@@ -7,20 +7,8 @@
 const YTM = "https://music.youtube.com/";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function run(tabId, action, arg = null) {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["agent.js"] });
-    const [res] = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: "MAIN",
-      func: (a, b) => window.__ytmMini.run(a, b),
-      args: [action, arg],
-    });
-    return res?.result ?? { ok: false, error: "응답 없음" };
-  } catch (e) {
-    return { ok: false, error: String(e?.message || e) };
-  }
-}
+importScripts("common.js");
+const run = callAgent;
 
 function waitComplete(tabId, timeout = 15000) {
   return new Promise((resolve) => {
@@ -194,7 +182,20 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (cmd) run(tab.id, "control", cmd);
 });
 
+// 팝업이 재생을 바로 누른 뒤, 실제로 소리가 나는지 뒤에서 확인하고 안 나면 탭을 깨움
+async function ensureJob({ tabId }) {
+  await keepAlive(tabId);
+  await sleep(500);
+  if (await isPlaying(tabId, 900)) return { ok: true };
+  await withVisible(tabId, async () => {});
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === "ensure") {
+    ensureJob(msg);
+    return;
+  }
   if (msg?.type === "state") {
     setBadge(msg, sender.tab?.id);
     return;

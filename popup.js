@@ -75,18 +75,7 @@ async function findTab() {
 
 async function run(action, arg = null) {
   if (!tabId) return { ok: false, error: "유튜브뮤직이 열려 있지 않아요" };
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["agent.js"] });
-    const [res] = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: "MAIN",
-      func: (a, b) => window.__ytmMini.run(a, b),
-      args: [action, arg],
-    });
-    return res?.result ?? { ok: false, error: "응답 없음" };
-  } catch (e) {
-    return { ok: false, error: String(e?.message || e) };
-  }
+  return callAgent(tabId, action, arg);
 }
 
 function waitTabComplete(id) {
@@ -270,20 +259,57 @@ function renderDetail(v) {
   });
 }
 
+const trackCache = new Map(); // 팝업이 열려 있는 동안 + storage.session 에 보관
+
 async function openDetail(it) {
   if (!tabId) return playItem(it);
-  detail = { item: it, tracks: [], playlistId: it.playlistId, loading: true };
+  const key = it.playlistId || it.browseId;
+  let cached = trackCache.get(key);
+  if (!cached) {
+    const st = await chrome.storage.session.get("tracks:" + key).catch(() => ({}));
+    cached = st["tracks:" + key];
+  }
+  detail = cached
+    ? { item: it, tracks: cached.tracks, playlistId: cached.playlistId || it.playlistId, loading: false }
+    : { item: it, tracks: [], playlistId: it.playlistId, loading: true };
   $("#view").scrollTop = 0;
   render();
+  if (it.thumb) setAmbient(it.thumb);
+
+  // 캐시가 있어도 뒤에서 새로 받아 최신으로 갱신
   const res = await run("tracks", { playlistId: it.playlistId, browseId: it.browseId });
   if (detail?.item !== it) return;
   detail.loading = false;
-  if (res.ok) {
-    detail.tracks = res.data.tracks;
-    detail.playlistId = res.data.playlistId || it.playlistId;
-  } else detail.error = res.error;
-  render();
-  if (it.thumb) setAmbient(it.thumb);
+  if (!res.ok) {
+    if (!detail.tracks.length) detail.error = res.error;
+    return render();
+  }
+  detail.playlistId = res.data.playlistId || it.playlistId;
+  let tracks = res.data.tracks;
+  if (!cached) {
+    detail.tracks = tracks;
+    render();
+  }
+  // 나머지 페이지 이어 받기 (최대 10페이지)
+  let cont = res.data.cont;
+  for (let i = 0; cont && i < 10; i++) {
+    const more = await run("tracksMore", cont);
+    if (!more.ok || detail?.item !== it) break;
+    const seen = new Set(tracks.map((t) => t.videoId));
+    tracks = tracks.concat(more.data.tracks.filter((t) => !seen.has(t.videoId)));
+    cont = more.data.cont;
+    if (!cached) {
+      detail.tracks = tracks;
+      render();
+    }
+  }
+  if (detail?.item === it) {
+    detail.tracks = tracks;
+    render();
+  }
+  const entry = { tracks, playlistId: detail?.playlistId };
+  trackCache.set(key, entry);
+  chrome.storage.session.set({ ["tracks:" + key]: entry }).catch(() => {});
 }
 
 function closeDetail() {
@@ -320,18 +346,28 @@ function refreshAll() {
   refresh("playlists");
 }
 
+let holdUntil = 0; // 버튼을 누른 직후에는 폴링 결과로 아이콘을 되돌리지 않음
+let nowBusy = false;
 async function updateNow() {
-  if (!tabId) return;
+  if (!tabId || nowBusy) return;
+  nowBusy = true;
   const res = await run("now");
+  nowBusy = false;
   if (!res.ok) return;
   const n = res.data;
+  if (Date.now() < holdUntil) {
+    n.paused = $("#toggleBtn").dataset.paused === "1";
+    n.liked = $("#likeBtn").classList.contains("on");
+    n.shuffle = $("#shuffleBtn").classList.contains("on");
+    n.repeat = $("#repeatBtn").dataset.mode || n.repeat;
+  }
   $("#nowTitle").textContent = n.hasTrack ? n.title : "재생 중인 곡 없음";
   $("#nowArtist").textContent = n.artist || "";
   const th = $("#nowThumb");
   if (n.thumb) th.src = n.thumb;
   else th.removeAttribute("src");
   setAmbient(n.thumb);
-  $("#toggleBtn").innerHTML = n.paused ? ICON.play : ICON.pause;
+  setToggleIcon(n.paused);
   const lk = $("#likeBtn");
   lk.innerHTML = n.liked ? ICON.heart : ICON.heartO;
   lk.classList.toggle("on", !!n.liked);
@@ -344,8 +380,11 @@ async function updateNow() {
   const rp = $("#repeatBtn");
   rp.classList.toggle("on", n.repeat && n.repeat !== "NONE");
   rp.classList.toggle("one", n.repeat === "ONE");
+  rp.dataset.mode = n.repeat || "NONE";
   rp.title = { NONE: "반복 꺼짐 (R)", ALL: "전체 반복 (R)", ONE: "한 곡 반복 (R)" }[n.repeat] || "반복 (R)";
   if (typeof n.volume === "number" && !volBusy) lastVol = n.volume;
+  lastNow = n;
+  if (ly.open) onLyricsTick(n);
 }
 
 async function playItem(it, label) {
@@ -404,16 +443,45 @@ async function openBackgroundTab() {
 }
 
 // 재생/일시정지: 다시 재생할 때 소리가 안 나면 백그라운드가 탭을 깨움
+function setToggleIcon(paused) {
+  const b = $("#toggleBtn");
+  b.dataset.paused = paused ? "1" : "0";
+  b.innerHTML = paused ? ICON.play : ICON.pause;
+}
+
+// 누르는 즉시 화면부터 바꾸고(낙관적 업데이트), 실제 명령은 그다음에 보냄
+function optimistic(cmd) {
+  holdUntil = Date.now() + 1500;
+  if (cmd === "toggle") setToggleIcon($("#toggleBtn").dataset.paused !== "1");
+  if (cmd === "like") {
+    const lk = $("#likeBtn");
+    const on = !lk.classList.contains("on");
+    lk.classList.toggle("on", on);
+    lk.innerHTML = on ? ICON.heart : ICON.heartO;
+  }
+  if (cmd === "shuffle") $("#shuffleBtn").classList.toggle("on");
+  if (cmd === "repeat") {
+    const rp = $("#repeatBtn");
+    const next = { NONE: "ALL", ALL: "ONE", ONE: "NONE" }[rp.dataset.mode || "NONE"];
+    rp.dataset.mode = next;
+    rp.classList.toggle("on", next !== "NONE");
+    rp.classList.toggle("one", next === "ONE");
+  }
+}
+
 async function control(cmd) {
-  if (cmd === "toggle") await chrome.runtime.sendMessage({ type: "toggle", tabId });
-  else await run("control", cmd);
-  setTimeout(updateNow, 300);
+  const wasPaused = $("#toggleBtn").dataset.paused === "1";
+  optimistic(cmd);
+  await run("control", cmd);
+  // 멈춤 → 재생일 때만, 실제로 소리가 나는지 백그라운드가 뒤에서 확인 (안 나면 탭을 깨움)
+  if (cmd === "toggle" && wasPaused) chrome.runtime.sendMessage({ type: "ensure", tabId });
+  setTimeout(updateNow, 400);
 }
 
 // ---------- 초기화 ----------
 async function init() {
   $("#greet").textContent = greeting();
-  $("#toggleBtn").innerHTML = ICON.play;
+  setToggleIcon(true);
 
   const st = await chrome.storage.local.get(["home", "recent", "playlists", "ytmPins", "localPins", "lastTab"]);
   cache.home = st.home || cache.home;
@@ -463,6 +531,130 @@ $("#openTab").addEventListener("click", async () => {
     chrome.tabs.create({ url: YTM, pinned: true });
   }
 });
+
+// ---------- 가사 ----------
+let lastNow = null;
+const ly = { open: false, vid: "", lines: [], source: "", follow: true, userUntil: 0, loading: false, timer: null };
+const lyricsCache = new Map();
+// 가사는 시간 정보 없이 오므로, 보통 곡 앞뒤 전주/후주를 빼고 재생 비율로 현재 줄을 추정
+const LY_START = 0.06;
+const LY_SPAN = 0.88;
+
+function openLyrics() {
+  if (!lastNow?.hasTrack) return toast("재생 중인 곡이 없어요");
+  ly.open = true;
+  document.body.classList.add("lyrics-mode");
+  $("#lyricsView").hidden = false;
+  setLyricsHead(lastNow);
+  loadLyrics(lastNow.vid);
+  clearInterval(ly.timer);
+  ly.timer = setInterval(updateNow, 500); // 가사 화면에서는 더 자주 갱신
+}
+
+function closeLyrics() {
+  ly.open = false;
+  clearInterval(ly.timer);
+  document.body.classList.remove("lyrics-mode");
+  $("#lyricsView").hidden = true;
+}
+
+function setLyricsHead(n) {
+  const c = $("#lyCover");
+  if (n.thumb) c.src = n.thumb;
+  $("#lyTitle").textContent = n.title || "";
+  $("#lyArtist").textContent = n.artist || "";
+}
+
+async function loadLyrics(vid) {
+  ly.vid = vid || "";
+  ly.lines = [];
+  const body = $("#lyBody");
+  body.scrollTop = 0;
+  const cached = lyricsCache.get(ly.vid);
+  if (cached) return showLyrics(cached);
+  body.replaceChildren(textEl("ly-empty", "가사를 불러오는 중…"));
+  ly.loading = true;
+  const res = await run("lyrics", vid || null);
+  ly.loading = false;
+  if (!ly.open || (vid && ly.vid !== vid)) return;
+  if (!res.ok) {
+    body.replaceChildren(textEl("ly-empty", "가사를 불러오지 못했어요\n" + res.error));
+    return;
+  }
+  lyricsCache.set(res.data.videoId || ly.vid, res.data);
+  showLyrics(res.data);
+}
+
+function showLyrics(data) {
+  ly.lines = data.lines || [];
+  ly.source = data.source || "";
+  const body = $("#lyBody");
+  body.replaceChildren();
+  if (!ly.lines.some((l) => l.trim())) {
+    const e = el("div", "ly-empty");
+    const big = el("span", "big");
+    big.textContent = "♪";
+    e.append(big, document.createTextNode("이 곡은 가사가 없어요"), el("br"), document.createTextNode("음악에 그대로 빠져 보세요"));
+    body.append(e);
+    return;
+  }
+  let k = 0;
+  const total = ly.lines.filter((l) => l.trim()).length;
+  ly.lines.forEach((line) => {
+    if (!line.trim()) return body.append(el("div", "ly-gap"));
+    const d = textEl("ly-line", line);
+    const idx = k++;
+    d.dataset.idx = idx;
+    // 줄을 누르면 그 줄 위치(추정)로 이동
+    d.addEventListener("click", async () => {
+      const ratio = LY_START + (idx / total) * LY_SPAN;
+      ly.userUntil = 0;
+      await run("seek", ratio);
+      updateNow();
+    });
+    body.append(d);
+  });
+  const src = textEl("ly-source", [ly.source, "현재 줄은 재생 시간으로 추정해요"].filter(Boolean).join(" · "));
+  body.append(src);
+  if (lastNow) onLyricsTick(lastNow);
+}
+
+function onLyricsTick(n) {
+  if (!n.hasTrack) return;
+  if (n.vid && n.vid !== ly.vid && !ly.loading) {
+    setLyricsHead(n);
+    return loadLyrics(n.vid);
+  }
+  const lines = [...$("#lyBody").querySelectorAll(".ly-line")];
+  if (!lines.length || !n.dur) return;
+  const p = (n.cur / n.dur - LY_START) / LY_SPAN;
+  const cur = Math.max(0, Math.min(lines.length - 1, Math.floor(p * lines.length)));
+  lines.forEach((d, i) => {
+    d.classList.toggle("active", i === cur && p >= 0);
+    d.classList.toggle("near", Math.abs(i - cur) === 1 && p >= 0);
+  });
+  if (ly.follow && Date.now() > ly.userUntil && p >= 0) {
+    const body = $("#lyBody");
+    const target = lines[cur].offsetTop - body.clientHeight * 0.4;
+    if (Math.abs(body.scrollTop - target) > 4) body.scrollTo({ top: target, behavior: "smooth" });
+  }
+}
+
+// 직접 스크롤하면 4초 동안은 자동으로 따라가지 않음
+["wheel", "touchmove"].forEach((ev) =>
+  $("#lyBody").addEventListener(ev, () => (ly.userUntil = Date.now() + 4000), { passive: true })
+);
+$("#lyClose").addEventListener("click", closeLyrics);
+$("#lyFollow").addEventListener("click", () => {
+  ly.follow = !ly.follow;
+  ly.userUntil = 0;
+  $("#lyFollow").classList.toggle("on", ly.follow);
+  toast(ly.follow ? "가사를 자동으로 따라가요" : "자동 따라가기를 껐어요");
+  if (ly.follow && lastNow) onLyricsTick(lastNow);
+});
+document.querySelectorAll(".bar-row .meta, .bar-row .thumb").forEach((e) =>
+  e.addEventListener("click", () => (ly.open ? closeLyrics() : openLyrics()))
+);
 
 // ---------- 시간 / 볼륨 ----------
 function fmtTime(sec) {
@@ -575,6 +767,10 @@ document.addEventListener("keydown", async (e) => {
     return $("#q").focus();
   }
   if (e.key === "Escape") {
+    if (ly.open) {
+      e.preventDefault();
+      return closeLyrics();
+    }
     if (detail) return closeDetail();
     if (typing) return e.target.blur();
   }

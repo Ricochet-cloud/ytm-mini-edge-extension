@@ -263,3 +263,38 @@ body { background: transparent; position: relative; }
 #volNum { width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
 .toast { bottom: 124px; }
 .empty.hint { padding-top: 0; font-size: 11.5px; opacity: .7; }
+
+/* ===== 가사 화면 ===== */
+body.lyrics-mode .top, body.lyrics-mode .search, body.lyrics-mode .chips, body.lyrics-mode #view, body.lyrics-mode #offline { display: none; }
+body.lyrics-mode #ambient img { filter: blur(34px) saturate(1.8) brightness(.62); }
+body.lyrics-mode #ambient::after { background: linear-gradient(180deg, rgba(14,14,16,.05) 0%, rgba(14,14,16,.35) 60%, rgba(14,14,16,.75) 100%); }
+.lyrics { height: 470px; display: flex; flex-direction: column; animation: lyIn .45s cubic-bezier(.2,.8,.2,1); }
+@keyframes lyIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+.ly-top { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 0; }
+.ly-label { font-size: 12px; font-weight: 700; letter-spacing: 2px; color: rgba(255,255,255,.75); }
+#lyFollow { color: rgba(255,255,255,.45); }
+#lyFollow.on { color: var(--green); }
+.ly-head { display: flex; align-items: center; gap: 14px; padding: 12px 20px 6px; }
+.ly-cover { width: 64px; height: 64px; border-radius: 16px; object-fit: cover; background: rgba(255,255,255,.1); box-shadow: 0 14px 34px rgba(0,0,0,.5); flex: none; }
+.ly-title { font-size: 17px; font-weight: 800; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ly-body {
+  flex: 1; overflow-y: auto; padding: 90px 22px 140px; scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 72%, transparent 100%);
+          mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 72%, transparent 100%);
+}
+.ly-body::-webkit-scrollbar { width: 0; }
+.ly-line {
+  font-size: 20px; line-height: 1.45; font-weight: 800; letter-spacing: -.4px;
+  color: rgba(255,255,255,.32); margin: 0 0 14px; cursor: pointer;
+  transform-origin: left center; transition: color .5s, transform .5s, filter .5s, opacity .5s;
+  filter: blur(.4px); word-break: keep-all;
+}
+.ly-line:hover { color: rgba(255,255,255,.7); filter: none; }
+.ly-line.near { color: rgba(255,255,255,.55); filter: none; }
+.ly-line.active { color: #fff; filter: none; transform: scale(1.04); text-shadow: 0 0 24px rgba(255,255,255,.35); }
+.ly-gap { height: 18px; }
+.ly-empty { margin-top: 40px; text-align: center; color: rgba(255,255,255,.7); font-size: 15px; line-height: 1.7; }
+.ly-empty .big { font-size: 34px; display: block; margin-bottom: 6px; }
+.ly-source { margin-top: 28px; font-size: 11px; color: rgba(255,255,255,.4); }
+.bar-row .meta, .bar-row .thumb { cursor: pointer; }
+.ly-empty { white-space: pre-line; }

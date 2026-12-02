@@ -2,7 +2,7 @@
 // 팝업이 chrome.scripting으로 주입하고 window.__ytmMini.run(action, arg)를 호출한다.
 (() => {
   // 확장을 업데이트하면 페이지에 남아 있는 옛 버전을 새 버전으로 교체 (같은 버전이면 그대로 사용)
-  const VER = "1.5.3";
+  const VER = "1.7.0"; // common.js 의 AGENT_VER 와 같아야 함
   if (window.__ytmMini?.ver === VER) return;
 
   const ORIGIN = location.origin;
@@ -248,10 +248,38 @@
       liked: isLiked(),
       cur: v ? v.currentTime || 0 : 0,
       dur: v && isFinite(v.duration) ? v.duration : 0,
+      vid: currentVideoId(),
       volume: getVolume(),
       repeat: bar?.getAttribute("repeat-mode") || "NONE", // NONE | ALL | ONE
       shuffle: isShuffleOn(bar),
     };
+  }
+
+  function currentVideoId() {
+    try {
+      const d = player()?.getVideoData?.();
+      if (d?.video_id) return d.video_id;
+    } catch {}
+    return new URLSearchParams(location.search).get("v") || "";
+  }
+
+  // ---------- 가사 ----------
+  // next 응답의 '가사' 탭(MPLY…)을 열어 가사 본문과 출처를 가져옴
+  async function lyricsOf(videoId) {
+    videoId = videoId || currentVideoId();
+    if (!videoId) throw new Error("재생 중인 곡이 없어요");
+    const next = await api("next", { videoId, isAudioOnly: true });
+    let browseId = null;
+    for (const t of collect(next, "tabRenderer")) {
+      const id = t?.endpoint?.browseEndpoint?.browseId;
+      if (id && id.startsWith("MPLY")) browseId = id;
+    }
+    if (!browseId) return { videoId, lines: [], source: "" };
+    const json = await api("browse", { browseId });
+    const shelf = collect(json, "musicDescriptionShelfRenderer")[0];
+    const text = txt(shelf?.description);
+    const source = txt(shelf?.footer);
+    return { videoId, lines: text ? text.replace(/\r/g, "").split("\n") : [], source };
   }
 
   // ---------- 볼륨 / 셔플 / 반복 ----------
@@ -480,12 +508,15 @@
       switch (action) {
         case "now":
           return { ok: true, data: nowPlaying() };
+        case "lyrics":
+          return { ok: true, data: await lyricsOf(arg) };
         case "debug":
           return { ok: true, data: await debugInfo(arg || {}) };
         case "volume":
           return { ok: true, data: await setVolume(Number(arg) || 0) };
         case "control":
           return { ok: control(arg) };
+        // 수록곡 첫 페이지만 먼저 돌려주고, 나머지는 tracksMore 로 이어서 받음 (화면을 빨리 띄우기 위해)
         case "tracks": {
           const { playlistId, browseId } = arg || {};
           const first = await api("browse", { browseId: browseId || "VL" + playlistId });
@@ -496,21 +527,14 @@
           // 추천 섹션이 섞이지 않게 첫 번째 곡 목록(셸프)만 사용
           const shelf =
             collect(first, "musicPlaylistShelfRenderer")[0] || collect(first, "musicShelfRenderer")[0] || first;
-          const pages = [shelf];
-          let tok = contTokenOf(shelf);
-          for (let i = 0; tok && i < 10; i++) {
-            try {
-              const next = await api("browse", { continuation: tok });
-              pages.push(next);
-              tok = contTokenOf(next);
-            } catch {
-              break;
-            }
-          }
-          let tracks = songsFrom(pages, 1500);
+          let tracks = songsFrom(shelf, 1500);
           if (!tracks.length) tracks = songsFrom(first, 1500);
           if (!tracks.length) tracks = twoRowSongsFrom(first);
-          return { ok: true, data: { playlistId: listId, tracks } };
+          return { ok: true, data: { playlistId: listId, tracks, cont: contTokenOf(shelf) } };
+        }
+        case "tracksMore": {
+          const next = await api("browse", { continuation: arg });
+          return { ok: true, data: { tracks: songsFrom(next, 1500), cont: contTokenOf(next) } };
         }
         case "seek":
           return { ok: seek(arg) };
