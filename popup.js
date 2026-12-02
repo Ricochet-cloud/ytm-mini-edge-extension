@@ -255,7 +255,10 @@ function renderDetail(v) {
   v.append(back, head);
 
   if (detail.loading) return v.append(emptyEl("수록곡 불러오는 중…"));
-  if (!detail.tracks.length) return v.append(emptyEl(detail.error || "수록곡이 없어요"));
+  if (!detail.tracks.length) {
+    v.append(emptyEl(detail.error || "수록곡을 불러오지 못했어요"));
+    return v.append(textEl("empty hint", "Ctrl+Shift+D를 누르면 문제 확인용 정보가 복사돼요"));
+  }
   detail.tracks.forEach((t, i) => {
     // 곡을 누르면 이 목록 안에서 그 곡부터 이어서 재생
     const row = rowEl(
@@ -546,7 +549,26 @@ chrome.storage.local.get("sleepAt").then((r) => {
 });
 
 // ---------- 키보드 단축키 (팝업 안) ----------
+// Ctrl+Shift+D: 문제 보고용 진단 정보를 클립보드에 복사 (지금 열린 재생목록 기준)
+async function copyDiagnostics() {
+  if (!tabId) return toast("유튜브뮤직 탭이 없어요");
+  toast("진단 정보 모으는 중…");
+  const it = detail?.item || pinnedList()[0] || cache.playlists[0] || {};
+  const res = await run("debug", { playlistId: it.playlistId, browseId: it.browseId });
+  const text = JSON.stringify({ item: { title: it.title, playlistId: it.playlistId, browseId: it.browseId }, ...res }, null, 1);
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("진단 정보를 복사했어요 — 채팅에 붙여 넣어 주세요");
+  } catch {
+    toast("복사 실패: " + (res.error || "클립보드 권한"));
+  }
+}
+
 document.addEventListener("keydown", async (e) => {
+  if (e.ctrlKey && e.shiftKey && (e.key === "D" || e.key === "d")) {
+    e.preventDefault();
+    return copyDiagnostics();
+  }
   const typing = e.target.matches("input, textarea");
   if (e.key === "/" && !typing) {
     e.preventDefault();

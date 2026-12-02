@@ -1,7 +1,9 @@
 // 유튜브뮤직 페이지 안(MAIN world)에서 실행되는 에이전트.
 // 팝업이 chrome.scripting으로 주입하고 window.__ytmMini.run(action, arg)를 호출한다.
 (() => {
-  if (window.__ytmMini) return;
+  // 확장을 업데이트하면 페이지에 남아 있는 옛 버전을 새 버전으로 교체 (같은 버전이면 그대로 사용)
+  const VER = "1.5.3";
+  if (window.__ytmMini?.ver === VER) return;
 
   const ORIGIN = location.origin;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -243,7 +245,7 @@
       paused: v ? v.paused : true,
       hasTrack: !!title,
       ready: v ? v.readyState : 0,
-      liked: bar?.querySelector("ytmusic-like-button-renderer")?.getAttribute("like-status") === "LIKE",
+      liked: isLiked(),
       cur: v ? v.currentTime || 0 : 0,
       dur: v && isFinite(v.duration) ? v.duration : 0,
       volume: getVolume(),
@@ -254,28 +256,49 @@
 
   // ---------- 볼륨 / 셔플 / 반복 ----------
   const player = () => document.getElementById("movie_player");
+  const sliders = () =>
+    [...document.querySelectorAll("ytmusic-player-bar #volume-slider, #expand-volume-slider")];
 
+  // 유튜브뮤직이 기억하는 볼륨 = 재생 바 슬라이더 값 (영상 볼륨은 이 값으로 계속 덮어써짐)
   function getVolume() {
+    const sl = sliders()[0];
+    if (sl && sl.value != null && !isNaN(sl.value)) return Math.round(Number(sl.value));
     const p = player();
     if (p?.getVolume) return Math.round(p.getVolume());
     const v = document.querySelector("video");
     return v ? Math.round(v.volume * 100) : 0;
   }
 
-  // 유튜브뮤직 자체 볼륨을 바꿔야 슬라이더·다음 곡에도 유지됨
-  function setVolume(delta) {
+  // 사용자가 슬라이더를 직접 움직인 것처럼 바꿔서 유튜브뮤직 상태에 반영
+  async function setVolume(delta) {
     const next = Math.max(0, Math.min(100, getVolume() + delta));
-    const p = player();
-    if (p?.setVolume) {
-      p.setVolume(next);
-      if (next > 0 && p.isMuted?.()) p.unMute?.();
-    } else {
-      const v = document.querySelector("video");
-      if (v) v.volume = next / 100;
+    for (const sl of sliders()) {
+      try {
+        sl.value = next;
+        // 슬라이더를 손으로 끌었을 때 나오는 이벤트들 — 유튜브뮤직은 이걸 받아 볼륨을 저장함
+        for (const ev of ["immediate-value-change", "change"]) {
+          try {
+            if (typeof sl.fire === "function") sl.fire(ev);
+            else sl.dispatchEvent(new CustomEvent(ev, { bubbles: true, composed: true }));
+          } catch {}
+        }
+      } catch {}
     }
-    const slider = document.querySelector("ytmusic-player-bar #volume-slider");
-    if (slider) slider.value = next;
-    return next;
+    const p = player();
+    try {
+      p?.setVolume?.(next);
+      if (next > 0 && p?.isMuted?.()) p.unMute?.();
+    } catch {}
+    // 새로고침해도 유지되도록 유튜브 플레이어 저장값도 갱신
+    try {
+      const now = Date.now();
+      localStorage.setItem(
+        "yt-player-volume",
+        JSON.stringify({ data: JSON.stringify({ volume: next, muted: next === 0 }), expiration: now + 2592e6, creation: now })
+      );
+    } catch {}
+    await sleep(250);
+    return getVolume();
   }
 
   function isShuffleOn(bar) {
@@ -285,8 +308,37 @@
     return btn?.getAttribute("aria-pressed") === "true" || btn?.classList.contains("active") || false;
   }
 
+  // 재생 바의 좋아요 버튼: 싫어요 버튼과 헷갈리지 않게 라벨로 구분
+  function findLikeBtn() {
+    const bar = document.querySelector("ytmusic-player-bar");
+    const r = bar?.querySelector("ytmusic-like-button-renderer");
+    if (!r) return null;
+    const direct = r.querySelector("#button-shape-like button, #button-shape-like, .like");
+    if (direct) return direct;
+    const isLike = (el) => {
+      const l = (el.getAttribute("aria-label") || el.getAttribute("title") || "").trim().toLowerCase();
+      return /^(좋아요|like|마음에 들어요)/.test(l) && !/싫어요|dislike/.test(l);
+    };
+    return [...r.querySelectorAll("button, tp-yt-paper-icon-button, yt-button-shape")].find(isLike) || null;
+  }
+
+  function isLiked() {
+    const r = document.querySelector("ytmusic-player-bar ytmusic-like-button-renderer");
+    if (r?.getAttribute("like-status") === "LIKE") return true;
+    const b = findLikeBtn();
+    const btn = b?.matches("button") ? b : b?.querySelector("button");
+    return btn?.getAttribute("aria-pressed") === "true";
+  }
+
   function control(cmd) {
     const bar = document.querySelector("ytmusic-player-bar");
+    if (cmd === "like") {
+      const b = findLikeBtn();
+      const btn = b?.matches("button") ? b : b?.querySelector("button") || b;
+      if (!btn) return false;
+      btn.click();
+      return true;
+    }
     const sel = {
       toggle: "#play-pause-button",
       next: ".next-button",
@@ -361,14 +413,77 @@
     return "reload";
   }
 
+  // ---------- 진단 (문제 보고용) ----------
+  function rendererCounts(o, out = {}) {
+    if (!o || typeof o !== "object") return out;
+    if (Array.isArray(o)) {
+      o.forEach((x) => rendererCounts(x, out));
+      return out;
+    }
+    for (const k in o) {
+      if (/Renderer$|Endpoint$|Continuation/.test(k)) out[k] = (out[k] || 0) + 1;
+      rendererCounts(o[k], out);
+    }
+    return out;
+  }
+  const clip = (v, n = 700) => {
+    try {
+      const t = typeof v === "string" ? v : JSON.stringify(v);
+      return t && t.length > n ? t.slice(0, n) + "…" : t;
+    } catch {
+      return String(v);
+    }
+  };
+
+  async function debugInfo({ playlistId, browseId }) {
+    const bar = document.querySelector("ytmusic-player-bar");
+    const lr = bar?.querySelector("ytmusic-like-button-renderer");
+    const out = {
+      ver: VER,
+      loggedIn: cfg("LOGGED_IN"),
+      client: cfg("INNERTUBE_CLIENT_VERSION"),
+      bar: {
+        attrs: bar ? [...bar.attributes].map((a) => `${a.name}=${String(a.value).slice(0, 40)}`) : null,
+        likeRenderer: lr ? clip(lr.outerHTML.replace(/<path[^>]*>/g, ""), 1200) : null,
+        likeFound: findLikeBtn()?.outerHTML?.slice(0, 200) || null,
+        shuffle: clip(bar?.querySelector(".shuffle")?.outerHTML, 300),
+        repeat: clip(bar?.querySelector(".repeat")?.outerHTML, 300),
+        slider: (() => {
+          const sl = sliders()[0];
+          return sl ? { tag: sl.tagName, value: sl.value, playerVol: player()?.getVolume?.() } : null;
+        })(),
+      },
+    };
+    const target = browseId || "VL" + (playlistId || "LM");
+    try {
+      const json = await api("browse", { browseId: target });
+      out.playlist = {
+        target,
+        topKeys: Object.keys(json || {}),
+        counts: rendererCounts(json),
+        parsedSongs: songsFrom(json, 999).length,
+        sampleItem: clip(collect(json, "musicResponsiveListItemRenderer")[0], 1500),
+        sampleOther: clip(
+          collect(json, "musicTwoColumnItemRenderer")[0] || collect(json, "playlistPanelVideoRenderer")[0],
+          800
+        ),
+      };
+    } catch (e) {
+      out.playlist = { target, error: String(e?.message || e) };
+    }
+    return out;
+  }
+
   // ---------- 진입점 ----------
   async function run(action, arg) {
     try {
       switch (action) {
         case "now":
           return { ok: true, data: nowPlaying() };
+        case "debug":
+          return { ok: true, data: await debugInfo(arg || {}) };
         case "volume":
-          return { ok: true, data: setVolume(Number(arg) || 0) };
+          return { ok: true, data: await setVolume(Number(arg) || 0) };
         case "control":
           return { ok: control(arg) };
         case "tracks": {
@@ -392,7 +507,10 @@
               break;
             }
           }
-          return { ok: true, data: { playlistId: listId, tracks: songsFrom(pages, 1500) } };
+          let tracks = songsFrom(pages, 1500);
+          if (!tracks.length) tracks = songsFrom(first, 1500);
+          if (!tracks.length) tracks = twoRowSongsFrom(first);
+          return { ok: true, data: { playlistId: listId, tracks } };
         }
         case "seek":
           return { ok: seek(arg) };
@@ -434,5 +552,5 @@
     }
   }
 
-  window.__ytmMini = { run, _parse: { songsFrom, playlistsFrom, topCardFrom, homeFrom, isPinned } };
+  window.__ytmMini = { ver: VER, run, _parse: { songsFrom, playlistsFrom, topCardFrom, homeFrom, isPinned } };
 })();

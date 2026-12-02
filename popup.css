@@ -262,3 +262,4 @@ body { background: transparent; position: relative; }
 #volFill { height: 100%; width: 50%; background: var(--green); border-radius: 4px; }
 #volNum { width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
 .toast { bottom: 124px; }
+.empty.hint { padding-top: 0; font-size: 11.5px; opacity: .7; }
