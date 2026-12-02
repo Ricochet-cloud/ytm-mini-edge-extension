@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="top">
+    <h1 id="greet">안녕하세요</h1>
+    <button id="openTab" class="ghost" title="유튜브뮤직 탭으로 이동">
+      <svg viewBox="0 0 24 24"><path d="M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14V3zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
+    </button>
+  </header>
+
+  <form id="searchForm" class="search">
+    <svg viewBox="0 0 24 24"><path d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
+    <input id="q" type="search" placeholder="무엇을 듣고 싶으세요?" autocomplete="off" />
+  </form>
+
+  <nav class="chips">
+    <button data-tab="home" class="chip active">홈</button>
+    <button data-tab="recent" class="chip">최근</button>
+    <button data-tab="playlists" class="chip">재생목록</button>
+    <button data-tab="search" class="chip" hidden>검색</button>
+  </nav>
+
+  <main id="view" class="view"></main>
+
+  <section id="offline" class="offline" hidden>
+    <span>유튜브뮤직이 열려 있지 않아요</span>
+    <button id="openBg" class="btn-green">열기</button>
+  </section>
+
+  <footer id="bar" class="bar">
+    <div class="bar-row">
+      <img id="nowThumb" class="thumb sm" alt="" />
+      <div class="meta">
+        <div id="nowTitle" class="t">재생 중인 곡 없음</div>
+        <div id="nowArtist" class="s"></div>
+      </div>
+      <div class="ctrl">
+        <button data-cmd="prev" class="ghost" title="이전"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
+        <button data-cmd="toggle" id="toggleBtn" class="round" title="재생/일시정지"></button>
+        <button data-cmd="next" class="ghost" title="다음"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18V6l8.5 6z"/></svg></button>
+      </div>
+    </div>
+    <div id="progress" class="progress"><div id="progressFill"></div></div>
+  </footer>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="popup.js"></script>
+</body>
+</html>
